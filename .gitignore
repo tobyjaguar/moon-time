@@ -1,0 +1,16 @@
+# WiFi name and password: each copy keeps its own (see LunarClock/secrets.example.h)
+secrets.h
+
+# Local backups and photos
+*.zip
+images/
+screen-preview.png
+
+# Build output and test binaries
+build/
+LunarClock/tests/test_host
+LunarClock/tests/preview_screen
+LunarClock/tests/*.bmp
+LunarClock/tests/*.png
+
+.DS_Store
