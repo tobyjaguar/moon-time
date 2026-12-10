@@ -83,10 +83,14 @@ arduino-cli monitor -p /dev/cu.usbmodem1401 -c baudrate=115200
 The board has no battery connector or charger, but it can run from a battery wired to its pins. Espressif lists three ways to power it, and they are mutually exclusive: USB, the **5V** and **G** pins, or the **3V3** and **G** pins ([user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html)). Its two USB ports are Micro-USB.
 
 **Set `#define BATTERY_POWER 1`** in `LunarClock.ino` before running from a battery. This repository ships with it set to 1, because the original clock runs from a 3.7 V 1,200 mAh LiPo cell (PKCell LP503562) wired to the 5V and G pins. Set it to `0` for a clock that stays on USB. In battery mode:
-- **Daily cycle:** the board wakes at high noon, syncs the time, draws the page and deep-sleeps until the next day, so it is awake about 40 s a day. In the default `0` mode it stays awake all the time, which drains a battery in days.
-- **Clock drift:** deep sleep is timed by the chip's internal RC clock, which drifts by seconds to minutes a day. A long sleep therefore aims early, by 4% plus 5 minutes. That wake syncs the time and sleeps the last stretch, so the page still turns within about a minute of high noon.
+- **Daily cycle:** the board wakes shortly before high noon and syncs the time over WiFi. It sleeps the last stretch, then wakes again and turns the page, correcting its clock by the measured drift instead of syncing again. It is awake about 30 s a day. In the default `0` mode it stays awake all the time, which drains a battery in days.
+- **Clock drift:** deep sleep is timed by the chip's internal RC oscillator, which can run several percent slow or fast. Reports put it anywhere up to 5–10%, and it changes with temperature. On 2026-12-06 the first battery build, which allowed for only 4%, missed high noon by hours and kept no record of why. Now the wake before high noon syncs and measures how far the clock drifted since the last sync. It keeps the timer's average rate in flash and divides each sleep by it.
+  - **Margin:** a long sleep still aims early, by 3% plus 5 minutes, or by 25% plus 5 minutes until the drift has been measured (on the first night). That wake sleeps the last stretch, so the page turns within a minute or two of high noon.
+  - **If WiFi fails:** the clock is corrected by the measured rate instead, and the page-turn wake tries WiFi again.
 - **Uploading:** the USB port disappears while the board sleeps. Press **RST** first: after a reset the board stays awake about 100 s (the sync and page, then a 60 s upload window), so start the upload then. If that fails, hold **BOOT**, press **RST**, release **BOOT**, upload, and press **RST** again.
-- **Low battery:** if the battery sags and the chip resets on a brownout, it sleeps 6 hours without WiFi or a refresh, rather than looping.
+- **Wake log:** the board records each wake in flash, keeping the last 40. Each record has the time, why it woke or reset, whether WiFi and NTP worked, how far the clock had drifted, and the page it drew. The log survives power-off and uploads. To read it, disconnect the battery, plug in USB and open the Serial Monitor at 115200 baud. During the 60 s upload window the board prints the log every 15 s, with the timer's measured rate.
+- **Low battery:** if the battery sags and the chip resets on a brownout, it skips WiFi rather than looping. The clock survives the reset, so the board still turns the page from it. It tries WiFi again after 15 minutes, then 1 hour, then 4 hours, then every 6 hours while the brownouts continue, but always wakes for the next high noon.
+- **Overrun guard:** a wake that runs more than 4 minutes, stuck on WiFi or the panel, is cut short. The board then sleeps 10 minutes and tries again, rather than draining the battery while awake. After a reset the limit is 5 minutes, to cover the upload window.
 
 **Battery gauge (optional, needs two resistors).** The red power LED is no gauge: it stays fully lit until the battery is flat. And when the battery dies, the e-ink keeps showing the last page, so the only sign is a date that stops advancing. To let the board measure the battery, wire a divider from the 5V pin to GPIO 7, which is on the same header:
 
@@ -118,9 +122,10 @@ Avoid these:
 
 **How long it lasts (estimates, not measurements).**
 - **Sleep current:** while asleep the board draws about 1.5 mA, roughly 36 mAh a day. This is the sum of datasheet typicals. Most of it is the always-on parts: the RGB LED (about 1 mA), the USB-serial chip (about 0.2 mA) and the red power LED (about 0.3 mA). The ESP32-S3 itself draws about 7 µA.
-- **Awake time:** the 40 s awake each day adds about 1 mAh.
+- **Awake time:** the 30 s awake each day, with one WiFi sync, adds about 1 mAh.
 - **Typical cells:** a 1,500 mAh LiFePO4 18650, a 2,000 mAh LiPo or three AA alkalines last about 6–8 weeks.
 - **Longer life:** removing the RGB LED (D6) and the power LED (D5) cuts the sleep current to about 0.3 mA, which is roughly 4–5 times longer.
+- **Observed (December 2026):** the original clock's 1,200 mAh LiPo lasted only about 3–4 days, an average of roughly 12–15 mA, far above the estimate here. The wake log showed two short wakes a day, as designed, so the board draws much more while asleep than the datasheet sum. The cause has not been measured.
 - **Measure it:** check the real draw with a multimeter in series with the battery before planning around these numbers.
 
 The display breakout runs from the same 3.3 V rail. It has an ENA pin that could switch off its regulator during sleep, but that would save only about 30 µA, so it is not used.
