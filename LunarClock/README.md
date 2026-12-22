@@ -10,9 +10,11 @@ ESP32 day calendar on a 2.9" e-ink display, kept by the "True New Moon" calendar
 The scheme follows Leo De Oro, [*Rediscovering the Esoteric Art of Lawful Timekeeping*](https://www.amazon.de/Rediscovering-Esoteric-Art-Lawful-Timekeeping/dp/B0DZ6DX94B).
 
 ## Hardware
-The same sketch builds for two setups. The board you select picks the display code.
+The clock moved to the Adafruit MagTag in December 2026. The first version, an ESP32-S3-DevKitC-1 with a separate e-ink breakout, needed wiring and an external charger, and it ran only 3–4 days on a 1,200 mAh battery. The MagTag's battery life has not been measured yet.
 
-### Adafruit MagTag
+The same sketch still builds for both. The board you select picks the display code.
+
+### Adafruit MagTag (current)
 The [MagTag](https://www.adafruit.com/product/4800) has everything on one board: an ESP32-S2, a 2.9" 296×128 grayscale panel, a LiPo connector and a charger. There is nothing to wire.
 - **Library:** Adafruit EPD (tested with 4.6.14) and Adafruit GFX. GxEPD2 is not used.
 - **Upload:** Tools → Board → **Adafruit MagTag 2.9"**, default settings. From the command line, use the FQBN `esp32:esp32:adafruit_magtag29_esp32s2`. `secrets.h` works the same way (see [Upload](#upload-with-the-arduino-ide)). If the USB port is missing because the board is asleep, press **Reset** and upload within about a minute. If that fails, hold **Boot**, press **Reset**, release **Boot**, upload, and press **Reset** again.
@@ -21,7 +23,7 @@ The [MagTag](https://www.adafruit.com/product/4800) has everything on one board:
 - **Battery:** plug a 3.7 V LiPo into the JST connector, after checking its polarity against the + and − marks on the board. USB charges it, and unlike on the DevKitC-1 it is fine to have both connected. The battery divider is built in, so the page's battery gauge always shows. The daily cycle, wake log and low-battery page work as described under [Battery power](#battery-power). Keep `BATTERY_POWER 1` on USB too.
 - **Sleep:** the NeoPixels, light sensor and accelerometer are turned off. The sleep current has not been measured on this clock.
 
-### ESP32-S3-DevKitC-1 with an e-ink breakout
+### ESP32-S3-DevKitC-1 with an e-ink breakout (first version)
 - **ESP32-S3-DevKitC-1** (the one tested has an ESP32-S3 with 32 MB octal flash and 16 MB octal PSRAM, connected through its built-in USB-Serial/JTAG port).
 - **Adafruit 2.9" 296×128 tri-color eInk breakout**, the SSD1680 version (Adafruit's June 2025 revision). It is driven by GxEPD2's `GxEPD2_290_C90c` and wired directly to SPI:
 
