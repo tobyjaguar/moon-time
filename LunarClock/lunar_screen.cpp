@@ -3,7 +3,7 @@
 //  +------------------------------------------+
 //  | 9th Month of 12                 .-""-.   |   left: the date, "12th day of the 9th month"
 //  |                                /      \  |   right: phase disc, shadow in black
-//  | 12th day                       \ moon /  |   New Moon day and Sabbaths in red
+//  | 12th day                       \ moon /  |   New Moon day and Sabbaths in red (or on a band)
 //  | Sabbath in 3 days               Year 2026|   right: the year and the astrological age
 //  | Dec 4 - Dec 5               Age of Pisces|   footer: the civil dates the day spans
 //  +------------------------------------------+
@@ -25,6 +25,9 @@ constexpr int16_t MOON_CX = 248, MOON_CY = 47, MOON_R = 44;
 constexpr int16_t RIGHT = 293;  // right edge of the year and age lines
 // Baselines of the left-column rows, the footer, and the year line above it
 constexpr int16_t Y_HEADER = 24, Y_DAY = 76, Y_NEXT = 100, Y_FOOTER = 123, Y_YEAR = 106;
+
+// The band behind a holy day: from the page's left edge to just short of the moon
+constexpr int16_t Y_BAND = 35, BAND_H = 48, BAND_W = 194;
 
 // `heavy` draws the string twice, one pixel apart, to thicken every vertical stroke:
 // thin strokes look faint on e-ink.
@@ -114,7 +117,7 @@ void describeSpan(char* buf, size_t n, time_t dayStart) {
 }  // namespace
 
 void drawLunarDate(Adafruit_GFX& g, const lunar::LunarDate& ld, double phase, time_t dayStart,
-                   int batteryPct) {
+                   int batteryPct, bool redInk) {
   using lunar::DayKind;
   char buf[40];
 
@@ -128,9 +131,12 @@ void drawLunarDate(Adafruit_GFX& g, const lunar::LunarDate& ld, double phase, ti
   snprintf(buf, sizeof buf, "of %u", ld.monthsInYear);
   text(g, &FreeSansBold9pt7b, INK_BLACK, g.getCursorX() + 6, Y_HEADER, buf);
 
-  // The day: "12th day" or "30 Free day", or in red "1 New Moon" / "15 Sabbath"
+  // The day: "12th day" or "30 Free day", or "1 New Moon" / "15 Sabbath" in
+  // red, or without red ink in white on a black band
   const bool holy = ld.kind == DayKind::NewMoon || ld.kind == DayKind::Sabbath;
-  const uint16_t ink = holy ? INK_RED : INK_BLACK;
+  const bool band = holy && !redInk;
+  const uint16_t ink = band ? INK_WHITE : holy ? INK_RED : INK_BLACK;
+  if (band) g.fillRect(0, Y_BAND, BAND_W, BAND_H, INK_BLACK);
   snprintf(buf, sizeof buf, "%u", ld.day);
   text(g, &FreeSansBold24pt7b, ink, LEFT, Y_DAY, buf, true);
   if (ld.kind == DayKind::NewMoon) snprintf(buf, sizeof buf, "New Moon");

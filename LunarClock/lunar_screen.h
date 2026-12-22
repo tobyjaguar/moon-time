@@ -1,7 +1,7 @@
-// lunar_screen.h — the day-calendar page for a 296x128 red/black/white display.
+// lunar_screen.h — the day-calendar page for a 296x128 e-ink display, with or without red.
 //
-// Draws on any Adafruit_GFX target: the GxEPD2 e-ink panel in LunarClock.ino, or an
-// off-screen canvas in tests/preview_screen.cpp (which renders the layout to an image).
+// Draws on any Adafruit_GFX target: an e-ink panel in LunarClock.ino, or an off-screen
+// canvas in tests/preview_screen.cpp (which renders the layout to an image).
 #pragma once
 #include <Adafruit_GFX.h>
 #include <time.h>
@@ -21,8 +21,10 @@ constexpr int16_t WIDTH = 296, HEIGHT = 128;
 // (setenv + tzset), and the astrological age at that moment.
 // `batteryPct` 0..100 draws a small battery gauge in the footer (red at 15% or less);
 // -1 draws none.
+// `redInk` = the panel has red. New Moon day and Sabbaths are then printed in red; without
+// it they are white on a black band.
 void drawLunarDate(Adafruit_GFX& g, const lunar::LunarDate& ld, double phase, time_t dayStart,
-                   int batteryPct = -1);
+                   int batteryPct = -1, bool redInk = true);
 
 // Full-screen status message, e.g. when there is no time source.
 void drawMessage(Adafruit_GFX& g, const char* title, const char* detail);

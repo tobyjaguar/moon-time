@@ -1,6 +1,6 @@
 # LunarClock
 
-ESP32 day calendar on a 2.9" red/black/white e-ink display, kept by the "True New Moon" calendar:
+ESP32 day calendar on a 2.9" e-ink display, kept by the "True New Moon" calendar:
 - The full moon is the True New Moon, and it begins each month.
 - Day 1 of the month is set apart, outside the week. Days 2–29 make four weeks, with Sabbaths on Days 8, 15, 22 and 29. A 30-day month ends with Day 30, a free day: outside the week and not a holy day.
 - The year begins at the first True New Moon on or after the March equinox.
@@ -10,6 +10,18 @@ ESP32 day calendar on a 2.9" red/black/white e-ink display, kept by the "True Ne
 The scheme follows Leo De Oro, [*Rediscovering the Esoteric Art of Lawful Timekeeping*](https://www.amazon.de/Rediscovering-Esoteric-Art-Lawful-Timekeeping/dp/B0DZ6DX94B).
 
 ## Hardware
+The same sketch builds for two setups. The board you select picks the display code.
+
+### Adafruit MagTag
+The [MagTag](https://www.adafruit.com/product/4800) has everything on one board: an ESP32-S2, a 2.9" 296×128 grayscale panel, a LiPo connector and a charger. There is nothing to wire.
+- **Library:** Adafruit EPD (tested with 4.6.14) and Adafruit GFX. GxEPD2 is not used.
+- **Upload:** Tools → Board → **Adafruit MagTag 2.9"**, default settings. From the command line, use the FQBN `esp32:esp32:adafruit_magtag29_esp32s2`. `secrets.h` works the same way (see [Upload](#upload-with-the-arduino-ide)). If the USB port is missing because the board is asleep, press **Reset** and upload within about a minute. If that fails, hold **Boot**, press **Reset**, release **Boot**, upload, and press **Reset** again.
+- **No red:** New Moon day and Sabbaths are white on a black band instead of red. A refresh takes about 6 s.
+- **Three panel versions:** MagTags have shipped with different panels, so the sketch reads the panel's ID at run time (`magtag_panel.cpp`) and logs it. Only `0xCA` (ribbon FPC-7519rev.b) has been tested. The others follow Adafruit's drivers. If a page comes out as a negative, look at the `setColorBuffer`/`setBlackBuffer` lines there.
+- **Battery:** plug a 3.7 V LiPo into the JST connector, after checking its polarity against the + and − marks on the board. USB charges it, and unlike on the DevKitC-1 it is fine to have both connected. The battery divider is built in, so the page's battery gauge always shows. The daily cycle, wake log and low-battery page work as described under [Battery power](#battery-power). Keep `BATTERY_POWER 1` on USB too.
+- **Sleep:** the NeoPixels, light sensor and accelerometer are turned off. The sleep current has not been measured on this clock.
+
+### ESP32-S3-DevKitC-1 with an e-ink breakout
 - **ESP32-S3-DevKitC-1** (the one tested has an ESP32-S3 with 32 MB octal flash and 16 MB octal PSRAM, connected through its built-in USB-Serial/JTAG port).
 - **Adafruit 2.9" 296×128 tri-color eInk breakout**, the SSD1680 version (Adafruit's June 2025 revision). It is driven by GxEPD2's `GxEPD2_290_C90c` and wired directly to SPI:
 
@@ -21,13 +33,13 @@ The scheme follows Leo De Oro, [*Rediscovering the Esoteric Art of Lawful Timeke
 - Optional **DS3231** RTC for timekeeping without WiFi: set `USE_DS3231 1`. It uses I2C on GPIO 4 (SDA) and 5 (SCL), because GPIO 9 (the S3's default SCL) is the display's D/C.
 
 ## Display behaviour
-This is a desk day calendar, not a clock. The page turns once per day, at high noon, and once at boot. A tri-color refresh takes about 15 s and flashes the panel, so it runs only when the page changes. After each refresh the panel goes into deep sleep. The image stays on screen without power, so the board can also be powered from USB just once a day: it syncs, draws the day's page in about 40 s, and can then be unplugged once the panel stops flashing.
+This is a desk day calendar, not a clock. The page turns once per day, at high noon, and once at boot. A refresh takes about 15 s in tri-color (6 s on the MagTag) and flashes the panel, so it runs only when the page changes. After each refresh the panel goes into deep sleep. The image stays on screen without power, so the board can also be powered from USB just once a day: it syncs, draws the day's page in about 40 s, and can then be unplugged once the panel stops flashing.
 
 High noon depends on where you are, so set `LONGITUDE_DEG` in `secrets.h` (degrees, west negative; the example is Denver, −104.98). Each degree moves it by 4 minutes. Across the year it also moves between about 11:44 and 12:14 local mean time (the equation of time), and an hour later on the clock during daylight saving time.
 
 The page shows:
 - the month: "9th Month of 12" (13 in a 13-month year)
-- the day: "12th day", or "30 Free day"; on Day 1 "1 New Moon", and on a Sabbath e.g. "15 Sabbath", both in red
+- the day: "12th day", or "30 Free day"; on Day 1 "1 New Moon", and on a Sabbath e.g. "15 Sabbath", both in red (on the MagTag, white on a black band)
 - what tomorrow brings: "Sabbath in 3 days", "end of week 2", "free day tomorrow", "New Moon tomorrow"
 - the moon's phase. It is full on Day 1 and dark around Days 15–16.
 - the year and the astrological age ("Age of Pisces")
@@ -35,7 +47,7 @@ The page shows:
 
 The text is bold, and the day number is drawn with doubled strokes, so it stays dark on e-ink.
 
-**Driver.** The sketch uses GxEPD2 (`GxEPD2_290_C90c`). It keeps the panel's factory voltages and waveform, and it enables the panel's temperature sensor. Adafruit EPD's `ThinkInk_290_Tricolor_Z94` also drives this panel, but avoid Adafruit EPD 4.6.10: it loads a grayscale panel's waveform by mistake. That makes the black faint, with a refresh of about 3 s instead of about 16 s. 4.6.14 fixes it.
+**Driver (DevKitC-1).** The sketch uses GxEPD2 (`GxEPD2_290_C90c`). It keeps the panel's factory voltages and waveform, and it enables the panel's temperature sensor. Adafruit EPD's `ThinkInk_290_Tricolor_Z94` also drives this panel, but avoid Adafruit EPD 4.6.10: it loads a grayscale panel's waveform by mistake. That makes the black faint, with a refresh of about 3 s instead of about 16 s. 4.6.14 fixes it.
 
 **Panel test.** `../EinkTest/EinkTest.ino` draws one test page at boot:
 - solid black and red blocks
@@ -48,9 +60,9 @@ The panel this was developed on leaves every other column white with every drive
 
 ## Upload with the Arduino IDE
 1. Boards Manager: install **esp32 by Espressif Systems**. If it isn't listed, add `https://espressif.github.io/arduino-esp32/package_esp32_index.json` under Preferences → Additional boards manager URLs.
-2. Library Manager: install **GxEPD2** (it pulls in Adafruit GFX). Also install **RTClib** if you set `USE_DS3231 1`.
+2. Library Manager: install **GxEPD2** (it pulls in Adafruit GFX), or **Adafruit EPD** for the MagTag. Also install **RTClib** if you set `USE_DS3231 1`.
 3. File → Open → `LunarClock/LunarClock.ino`. The folder name must stay `LunarClock`.
-4. Tools → Board: **ESP32S3 Dev Module**, with these settings for the octal flash/PSRAM board:
+4. Tools → Board: for the MagTag, **Adafruit MagTag 2.9"** and nothing else to set. For the DevKitC-1, **ESP32S3 Dev Module**, with these settings for the octal flash/PSRAM board:
 
    | Tools menu | Setting | Why |
    |---|---|---|
@@ -80,7 +92,9 @@ arduino-cli monitor -p /dev/cu.usbmodem1401 -c baudrate=115200
 `double` must be 64-bit, which is true on ESP32, ESP32-S3 and RP2040. **Do not target AVR**: there `double` is 32-bit, and a Julian Date (~2.46e6) stored in a float only resolves to 0.25 day.
 
 ## Battery power
-The board has no battery connector or charger, but it can run from a battery wired to its pins. Espressif lists three ways to power it, and they are mutually exclusive: USB, the **5V** and **G** pins, or the **3V3** and **G** pins ([user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html)). Its two USB ports are Micro-USB.
+The wiring, battery choices and life estimates in this section are for the DevKitC-1. The daily cycle, clock drift, wake log and low-battery handling apply to both boards.
+
+The DevKitC-1 has no battery connector or charger, but it can run from a battery wired to its pins. Espressif lists three ways to power it, and they are mutually exclusive: USB, the **5V** and **G** pins, or the **3V3** and **G** pins ([user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html)). Its two USB ports are Micro-USB.
 
 **Set `#define BATTERY_POWER 1`** in `LunarClock.ino` before running from a battery. This repository ships with it set to 1, because the original clock runs from a 3.7 V 1,200 mAh LiPo cell (PKCell LP503562) wired to the 5V and G pins. Set it to `0` for a clock that stays on USB. In battery mode:
 - **Daily cycle:** the board wakes shortly before high noon and syncs the time over WiFi. It sleeps the last stretch, then wakes again and turns the page, correcting its clock by the measured drift instead of syncing again. It is awake about 30 s a day. In the default `0` mode it stays awake all the time, which drains a battery in days.
@@ -133,6 +147,7 @@ The display breakout runs from the same 3.3 V rail. It has an ENA pin that could
 ## Code layout
 - `lunar_calendar.h/.cpp`: the calendar, plus the full-moon, equinox and high-noon math. No Arduino dependencies.
 - `lunar_screen.h/.cpp`: the screen layout. It draws on any `Adafruit_GFX` target.
+- `magtag_panel.h/.cpp`: the MagTag's panel and power pins; compiled only for that board.
 - `LunarClock.ino`: WiFi/NTP time, the e-ink panel and the refresh schedule.
 - `secrets.h`: your WiFi network, longitude and time zone. It is not in the repository; `secrets.example.h` is the template.
 
@@ -179,3 +194,4 @@ g++ -std=c++17 -O2 -DARDUINO=100 -Ihost_shim -I"$GFX" -I.. preview_screen.cpp \
     ../lunar_screen.cpp ../lunar_calendar.cpp "$GFX/Adafruit_GFX.cpp" -o preview_screen
 ./preview_screen preview.bmp && sips -s format png preview.bmp --out preview.png
 ```
+Add `mono` after `preview.bmp` for the MagTag's page.

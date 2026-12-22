@@ -6,10 +6,12 @@
 //   g++ -std=c++17 -O2 -DARDUINO=100 -Ihost_shim -I"$GFX" -I.. preview_screen.cpp \
 //       ../lunar_screen.cpp ../lunar_calendar.cpp "$GFX/Adafruit_GFX.cpp" -o preview_screen
 //   ./preview_screen preview.bmp && sips -s format png preview.bmp --out preview.png
+// Add "mono" after the file name for the page on a panel without red (the MagTag).
 //
 // Exits non-zero if anything was drawn outside the 296x128 panel.
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 #include <vector>
 #include "lunar_calendar.h"
@@ -60,6 +62,7 @@ static bool writeBMP(const char* path, const std::vector<PreviewGFX*>& panels, i
 
 int main(int argc, char** argv) {
   const char* out = argc > 1 ? argv[1] : "preview.bmp";
+  const bool mono = argc > 2 && !strcmp(argv[2], "mono");
   setenv("TZ", "MST7MDT,M3.2.0,M11.1.0", 1);  // Denver, the default longitude
   tzset();
 
@@ -89,7 +92,8 @@ int main(int argc, char** argv) {
     const int64_t start = cal.dayStartUnix(day);
     const LunarDate ld = cal.fromDay(day);
     auto* g = new PreviewGFX();
-    screen::drawLunarDate(*g, ld, cal.phaseFraction(jdFromUnix(start + 30)), (time_t)start, pct);
+    screen::drawLunarDate(*g, ld, cal.phaseFraction(jdFromUnix(start + 30)), (time_t)start, pct,
+                          !mono);
     char when[32]; struct tm lt; const time_t ts = (time_t)start;
     localtime_r(&ts, &lt); strftime(when, sizeof when, "%Y-%m-%d %H:%M %Z", &lt);
     printf("%s  year %d month %u/%u day %u/%u  (%ld px off-panel)\n", when, ld.year, ld.month,
@@ -105,6 +109,11 @@ int main(int argc, char** argv) {
     oob += msg->outOfBounds;
     panels.push_back(msg);
   }
+
+  if (mono)  // red ink comes out black, as in magtag_panel.cpp
+    for (auto* p : panels)
+      for (auto& ink : p->px)
+        if (ink == screen::INK_RED) ink = screen::INK_BLACK;
 
   if (!writeBMP(out, panels, 3)) { perror(out); return 1; }
   printf("wrote %s\n", out);

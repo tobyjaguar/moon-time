@@ -1,15 +1,18 @@
-// LunarClock.ino — ESP32-S3 "True New Moon" day calendar on a 2.9" tri-color e-ink display
+// LunarClock.ino — "True New Moon" day calendar on a 2.9" e-ink display
 //
 // Calendar (lunar_calendar.h): the full moon is the True New Moon and begins each month;
 // Day 1 is set apart, Days 2-29 are four weeks with Sabbaths on 8, 15, 22 and 29, and a
 // 30-day month ends with Day 30, a free day. Month 1 is the first True New Moon on or after
 // the March equinox. Each day begins at high noon (local apparent solar noon) at LONGITUDE_DEG.
 //
-// Hardware: ESP32-S3-DevKitC-1 + Adafruit 2.9" 296x128 red/black/white eInk breakout
-//           (SSD1680 panel, June 2025 revision), wired straight to SPI (pins below).
-//           Optional DS3231 RTC on I2C for offline timekeeping.
-// Libraries: GxEPD2 (driver GxEPD2_290_C90c), Adafruit GFX; RTClib (Adafruit) if
-//            USE_DS3231 = 1.
+// Hardware, chosen by the board you compile for:
+//   - Adafruit MagTag 2.9" (ESP32-S2, built-in grayscale panel): nothing to wire.
+//     Library: Adafruit EPD (see magtag_panel.h).
+//   - ESP32-S3-DevKitC-1 + Adafruit 2.9" 296x128 red/black/white eInk breakout (SSD1680
+//     panel, June 2025 revision), wired straight to SPI (pins below). Optional DS3231 RTC
+//     on I2C for offline timekeeping. Library: GxEPD2 (driver GxEPD2_290_C90c); RTClib
+//     (Adafruit) if USE_DS3231 = 1.
+// Both need Adafruit GFX.
 //
 // Time: UTC from NTP (and/or DS3231). The day rolls over at high noon, computed from
 // LONGITUDE_DEG; LOCAL_TZ is used only for the civil dates in the footer.
@@ -40,9 +43,15 @@
 #include <esp_timer.h>
 #include <Preferences.h>
 #include <functional>
-#include <GxEPD2_3C.h>
 #include "lunar_calendar.h"
 #include "lunar_screen.h"
+#if defined(ARDUINO_MAGTAG29_ESP32S2)
+#define BOARD_MAGTAG 1
+#include "magtag_panel.h"
+#else
+#define BOARD_MAGTAG 0
+#include <GxEPD2_3C.h>
+#endif
 
 // ---------------- configuration ----------------
 // Your WiFi network (WIFI_SSID, WIFI_PASS) and location (LONGITUDE_DEG, LOCAL_TZ) live in
@@ -53,7 +62,10 @@
 #error "Copy secrets.example.h to secrets.h (in the LunarClock folder) and fill in your WiFi network and location"
 #endif
 static const uint32_t RESYNC_MS = 24UL * 3600UL * 1000UL;  // NTP resync interval (USB power)
-#define USE_DS3231 0
+#define USE_DS3231 0  // DevKitC-1 only
+#if BOARD_MAGTAG && USE_DS3231
+#error "USE_DS3231 is set up for the DevKitC-1's pins only"
+#endif
 // 1 = running from a battery: deep-sleep between page turns (see "Power" above)
 #define BATTERY_POWER 1
 static const uint32_t UPLOAD_WINDOW_MS = 60000;  // battery: stay awake after a reset or power-on
@@ -62,11 +74,18 @@ static const uint32_t BROWNOUT_SLEEP_S = 6 * 3600;  // battery: longest rest aft
 // Battery gauge (BATTERY_POWER 1 only). Wire two equal resistors (100k each) as a divider:
 // 5V pin (battery +) -> 100k -> BATTERY_SENSE_PIN -> 100k -> GND. Then set the pin to 7
 // (GPIO 7, an ADC1 pin on the same header as 5V). -1 = no divider, no gauge.
+// The MagTag has this divider built in.
+#if BOARD_MAGTAG
+#define BATTERY_SENSE_PIN BATT_MONITOR
+#else
 #define BATTERY_SENSE_PIN -1
+#endif
 static const float BATTERY_DIVIDER = 2.0f;   // (R_top + R_bottom) / R_bottom
 static const float BATTERY_EMPTY_V = 3.45f;  // LiPo at rest: stop and show "Battery empty"
 // ------------------------------------------------
 
+static const bool HAS_RED_INK = !BOARD_MAGTAG;  // else holy days get a black band
+#if !BOARD_MAGTAG
 // E-ink wiring, ESP32-S3-DevKitC-1 GPIOs (same as the Crypto_Ticker / eInk_Art-Weather sketches)
 #define EPD_SCK   12
 #define EPD_MOSI  11
@@ -82,6 +101,7 @@ GxEPD2_3C<GxEPD2_290_C90c, GxEPD2_290_C90c::HEIGHT> display(
 static_assert(screen::INK_WHITE == GxEPD_WHITE && screen::INK_BLACK == GxEPD_BLACK &&
                   screen::INK_RED == GxEPD_RED,
               "lunar_screen ink values must match GxEPD2 colors");
+#endif
 
 #if USE_DS3231
 #include <Wire.h>
@@ -170,16 +190,20 @@ static void syncTime() {
   WiFi.mode(WIFI_OFF);
 }
 
-// Draw a page and run a full refresh (~16 s), then hibernate the panel. GxEPD2 wakes it
-// with a hardware reset before the next refresh.
-static void showPage(const std::function<void()>& draw) {
+// Draw a page and run a full refresh (~16 s in tri-color), then put the panel to sleep. A
+// hardware reset wakes it before the next refresh.
+static void showPage(const std::function<void(Adafruit_GFX&)>& draw) {
   const uint32_t t0 = millis();
+#if BOARD_MAGTAG
+  magtag::show(draw);
+#else
   display.setFullWindow();
   display.firstPage();
   do {
-    draw();
+    draw(display);
   } while (display.nextPage());
   display.hibernate();
+#endif
   Serial.printf("e-ink refresh took %lu ms\n", (unsigned long)(millis() - t0));
 }
 
@@ -190,7 +214,9 @@ static void showLunarDate(int32_t day, time_t now) {
   Serial.printf("day %ld: year %ld, day %u/%u of month %u/%u, week %u weekday %u\n", (long)day,
                 (long)ld.year, ld.day, ld.daysInMonth, ld.month, ld.monthsInYear, ld.week,
                 ld.weekday);
-  showPage([&] { screen::drawLunarDate(display, ld, phase, dayStart, batteryPct); });
+  showPage([&](Adafruit_GFX& g) {
+    screen::drawLunarDate(g, ld, phase, dayStart, batteryPct, HAS_RED_INK);
+  });
 }
 
 // Make sure the panel shows today's page, or the "no time" page once if the clock is not
@@ -198,7 +224,9 @@ static void showLunarDate(int32_t day, time_t now) {
 static int32_t updatePage() {
   if (!clockValid()) {
     if (!showingNoTime) {  // draw once; e-ink keeps the image without power
-      showPage([] { screen::drawMessage(display, "No time source", "WiFi or NTP failed. Retrying."); });
+      showPage([](Adafruit_GFX& g) {
+        screen::drawMessage(g, "No time source", "WiFi or NTP failed. Retrying.");
+      });
       showingNoTime = true;
     }
     return INT32_MIN;
@@ -353,12 +381,19 @@ static void dumpLog() {
   Serial.println("--- end of wake log ---");
 }
 
+static void enterDeepSleep(int64_t seconds) {  // does not return
+#if BOARD_MAGTAG
+  magtag::holdPinsForSleep();
+#endif
+  esp_sleep_enable_timer_wakeup((uint64_t)seconds * 1000000ULL);
+  esp_deep_sleep_start();
+}
+
 static void deepSleepFor(int64_t seconds) {  // does not return
   if (seconds < 1) seconds = 1;
   Serial.printf("deep sleep for %lld s\n", (long long)seconds);
   Serial.flush();
-  esp_sleep_enable_timer_wakeup((uint64_t)seconds * 1000000ULL);
-  esp_deep_sleep_start();
+  enterDeepSleep(seconds);
 }
 
 // Save this wake's record and sleep. Does not return.
@@ -379,8 +414,7 @@ static void finishWake(int64_t seconds) {
 // rather than drain the battery awake.
 static void guardExpired(void*) {
   bs.guardFired = true;
-  esp_sleep_enable_timer_wakeup((uint64_t)NO_TIME_RETRY_S * 1000000ULL);
-  esp_deep_sleep_start();
+  enterDeepSleep(NO_TIME_RETRY_S);
 }
 
 // Brownout resets just before this wake, back to back in the log.
@@ -473,7 +507,11 @@ static void batteryWake() {  // does not return: ends in deep sleep
     Serial.printf("battery %.2f V\n", volts);
     if (volts < BATTERY_EMPTY_V + (showingEmpty ? 0.1f : 0.0f)) {
       if (!showingEmpty) {
-        showPage([] { screen::drawMessage(display, "Battery empty", "Charge it, then reconnect it."); });
+        showPage([](Adafruit_GFX& g) {
+          screen::drawMessage(g, "Battery empty",
+                              BOARD_MAGTAG ? "Plug in USB to charge it."
+                                           : "Charge it, then reconnect it.");
+        });
         showingEmpty = true;
         shownDay = INT32_MIN;  // redraw the date once the battery is back
       }
@@ -567,10 +605,14 @@ void setup() {
 #endif
   setenv("TZ", LOCAL_TZ, 1);
   tzset();
+#if BOARD_MAGTAG
+  magtag::begin(esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER);
+#else
   SPI.begin(EPD_SCK, -1, EPD_MOSI, -1);
   // 115200: GxEPD2 logs its busy times to Serial. 10 ms reset pulse, as for Adafruit boards.
   display.init(115200, true, 10, false, SPI, SPISettings(4000000, MSBFIRST, SPI_MODE0));
   display.setRotation(3);  // landscape 296x128, same orientation as before
+#endif
 #if USE_DS3231
   Wire.begin(RTC_SDA, RTC_SCL);
   rtcOk = rtc.begin();
